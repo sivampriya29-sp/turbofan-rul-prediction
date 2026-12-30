@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>NASA C-MAPSS RUL Dashboard — Enhanced</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+/* ── Base ─────────────────────────────────────── */
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',sans-serif;background:#0d1117;color:#e6edf3;min-height:100vh}
+
+/* ── Header ───────────────────────────────────── */
+header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:12px 22px;background:#161b22;border-bottom:1px solid #21262d;
+  position:sticky;top:0;z-index:99;
+}
+.logo{font-size:18px;font-weight:700;color:#58a6ff}
+.logo span{color:#e6edf3;font-size:13px;font-weight:400;margin-left:10px}
+.hdr-r{display:flex;align-items:center;gap:14px}
+.dot{width:8px;height:8px;border-radius:50%;background:#3fb950;
+     display:inline-block;animation:blink 1.5s infinite;margin-right:5px}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+.live-txt{font-size:12px;color:#3fb950}
+.clock{font-size:12px;color:#8b949e;font-family:monospace}
+#err-bar{background:#3d1a1a;border-bottom:1px solid #f8514955;color:#ff7b7b;
+  padding:8px 22px;font-size:13px;text-align:center;display:none}
+
+/* ── Engine selector bar ──────────────────────── */
+.sel-bar{
+  display:flex;align-items:center;gap:12px;
+  padding:10px 22px;background:#0d1117;border-bottom:1px solid #21262d;
+  flex-wrap:wrap;
+}
+.sel-bar label{font-size:11px;color:#8b949e;text-transform:uppercase;letter-spacing:1px}
+.sel-bar select{
+  background:#161b22;border:1px solid #30363d;border-radius:6px;
+  color:#e6edf3;font-size:12px;padding:5px 10px;cursor:pointer;
+}
+.sel-bar select:focus{outline:none;border-color:#58a6ff}
+
+/* ── Page grid ────────────────────────────────── */
+.page{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
+
+/* ── Alert zone ───────────────────────────────── */
+#alert-zone{display:flex;flex-direction:column;gap:7px}
+.alert{
+  display:flex;align-items:flex-start;gap:12px;
+  padding:11px 16px;border-radius:8px;font-size:13px;
+  animation:fadein .3s ease;
+}
+@keyframes fadein{from{opacity:0;transform:translateY(-4px)}to{opacity:1}}
+.ac{background:#3d1a1a;border:1px solid #f8514955;color:#ff7b7b}
+.aw{background:#2d2015;border:1px solid #d2934455;color:#ffa657}
+.ai{font-size:17px;flex-shrink:0}
+.at{font-weight:700}
+.as{font-size:11px;opacity:.75;margin-top:2px}
+
+/* ── KPI strip ────────────────────────────────── */
+.krow{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.kpi{background:#161b22;border:1px solid #30363d;border-radius:9px;padding:14px 16px}
+.klbl{font-size:10px;color:#8b949e;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px}
+.kval{font-size:28px;font-weight:700;line-height:1}
+.ksub{font-size:10px;color:#8b949e;margin-top:4px}
+
+/* ── Grid layouts ─────────────────────────────── */
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.g3{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px}
+.g3b{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+
+/* ── Panel ────────────────────────────────────── */
+.panel{background:#161b22;border:1px solid #30363d;border-radius:9px;padding:14px}
+.ptitle{
+  font-size:11px;color:#8b949e;text-transform:uppercase;letter-spacing:1.5px;
+  margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;
+}
+.tag{font-size:10px;padding:2px 8px;border-radius:4px;
+     background:#1f6feb22;color:#58a6ff;border:1px solid #58a6ff44}
+
+/* ── FAULT PANEL ──────────────────────────────── */
+.fault-panel{
+  border-radius:9px;padding:16px;border:1px solid #30363d;
+  transition:border-color .4s, background .4s;
+}
+.fault-none    {background:#161b22;border-color:#30363d}
+.fault-warn    {background:#2d2015;border-color:#d2934466}
+.fault-critical{background:#3d1a1a;border-color:#f8514966}
+.fault-header{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.fault-icon{font-size:28px}
+.fault-name{font-size:16px;font-weight:700}
+.fault-desc{font-size:12px;color:#8b949e;margin-top:2px}
+.fault-score-bar{height:6px;background:#21262d;border-radius:3px;margin:10px 0}
+.fault-score-fill{height:100%;border-radius:3px;transition:width .8s ease}
+.solution-title{font-size:11px;color:#8b949e;text-transform:uppercase;
+                letter-spacing:1px;margin-bottom:8px;margin-top:10px}
+.solution-item{
+  display:flex;align-items:flex-start;gap:8px;
+  padding:7px 10px;border-radius:6px;margin-bottom:5px;
+  background:#111827;font-size:12px;color:#e6edf3;
+}
+.sol-num{width:20px;height:20px;border-radius:50%;background:#1e6fbf;
+         color:#fff;font-size:10px;font-weight:700;
+         display:flex;align-items:center;justify-content:center;flex-shrink:0}
+
+/* ── ENGINE STATUS TABLE ──────────────────────── */
+.eng-table{width:100%;border-collapse:collapse;font-size:12px}
+.eng-table th{
+  background:#0d1117;color:#8b949e;font-size:10px;text-transform:uppercase;
+  letter-spacing:1px;padding:8px 10px;text-align:left;border-bottom:1px solid #21262d;
+}
+.eng-table td{padding:8px 10px;border-bottom:1px solid #21262d;vertical-align:middle}
+.eng-table tr:hover td{background:#161b2255}
+.badge{display:inline-block;padding:2px 9px;border-radius:12px;font-size:10px;font-weight:600}
+.b-h{background:#1a3a1a;color:#3fb950;border:1px solid #3fb95044}
+.b-w{background:#2d2015;color:#ffa657;border:1px solid #ffa65744}
+.b-c{background:#3d1a1a;color:#ff7b7b;border:1px solid #ff7b7b44}
+.b-f{background:#1a1a3d;color:#8b8bff;border:1px solid #8b8bff44}
+.health-bar{height:5px;background:#21262d;border-radius:3px;width:80px;display:inline-block}
+.health-fill{height:100%;border-radius:3px}
+.fault-tag{font-size:10px;padding:2px 7px;border-radius:4px;
+           background:#2d2015;color:#ffa657;border:1px solid #ffa65744}
+.fault-none-tag{font-size:10px;color:#8b949e}
+
+/* ── Progress ring ────────────────────────────── */
+.ring-wrap{display:flex;align-items:center;justify-content:center;flex-direction:column}
+.ring-svg{transform:rotate(-90deg)}
+.ring-txt{font-size:22px;font-weight:700;text-align:center;margin-top:-4px}
+.ring-lbl{font-size:10px;color:#8b949e;text-align:center}
+
+canvas{display:block}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">NASA C-MAPSS RUL<span>· Real-Time Prediction · Enhanced Dashboard</span></div>
+  <div class="hdr-r">
+    <span><span class="dot"></span><span class="live-txt" id="conn-txt">Connecting...</span></span>
+    <span class="clock" id="clock">--:--:--</span>
+  </div>
+</header>
+
+<div id="err-bar">⚠ Backend offline — run: <code>py -3.11 app.py</code></div>
+
+<!-- Engine selector -->
+<div class="sel-bar">
+  <label>Engine:</label>
+  <select id="eng-sel" onchange="pickEng(this.value)"></select>
+  <label>Refresh:</label>
+  <select onchange="setRefresh(+this.value*1000)">
+    <option value="3">3s</option><option value="5">5s</option><option value="10">10s</option>
+  </select>
+  <label style="margin-left:auto;color:#58a6ff" id="best-lbl">Best model: —</label>
+</div>
+
+<div class="page">
+
+  <!-- Alert zone -->
+  <div id="alert-zone"></div>
+
+  <!-- KPI strip -->
+  <div class="krow">
+    <div class="kpi">
+      <div class="klbl">Fleet Avg RUL</div>
+      <div class="kval" id="kavg" style="color:#58a6ff">—</div>
+      <div class="ksub">cycles remaining</div>
+    </div>
+    <div class="kpi">
+      <div class="klbl">Healthy</div>
+      <div class="kval" id="kok" style="color:#3fb950">—</div>
+      <div class="ksub">RUL &gt; 80</div>
+    </div>
+    <div class="kpi">
+      <div class="klbl">Warning</div>
+      <div class="kval" id="kwn" style="color:#ffa657">—</div>
+      <div class="ksub">RUL 30–80</div>
+    </div>
+    <div class="kpi">
+      <div class="klbl">Critical</div>
+      <div class="kval" id="kcr" style="color:#ff7b7b">—</div>
+      <div class="ksub">RUL &lt; 30</div>
+    </div>
+    <div class="kpi">
+      <div class="klbl">Active Faults</div>
+      <div class="kval" id="kfault" style="color:#a78bfa">—</div>
+      <div class="ksub">engines with fault</div>
+    </div>
+  </div>
+
+  <!-- ROW 1: RUL Timeline | Fleet Health Donut | Fault Panel -->
+  <div class="g3">
+    <div class="panel">
+      <div class="ptitle">RUL Timeline — <span id="rul-lbl">ENG-001</span>
+        <span class="tag">Live · 3s</span></div>
+      <div style="position:relative;height:200px"><canvas id="cRUL"></canvas></div>
+    </div>
+    <div class="panel">
+      <div class="ptitle">Fleet Health</div>
+      <div style="position:relative;height:200px"><canvas id="cDonut"></canvas></div>
+    </div>
+    <div class="fault-panel fault-none" id="fault-panel">
+      <div class="fault-header">
+        <div class="fault-icon" id="fault-icon">✅</div>
+        <div>
+          <div class="fault-name" id="fault-name">Engine Healthy</div>
+          <div class="fault-desc" id="fault-desc">No fault detected</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;font-size:11px;color:#8b949e">
+        <span>Fault Severity:</span>
+        <span id="fault-pct" style="font-weight:700;color:#e6edf3">0%</span>
+      </div>
+      <div class="fault-score-bar">
+        <div class="fault-score-fill" id="fault-bar" style="width:0%;background:#3fb950"></div>
+      </div>
+      <div class="solution-title">Recommended Actions</div>
+      <div id="solution-list"></div>
+    </div>
+  </div>
+
+  <!-- ROW 2: Scatter | Error Distribution | Metrics Bar -->
+  <div class="g3b">
+    <div class="panel">
+      <div class="ptitle">RUL Scatter — Predicted vs True
+        <span class="tag" id="scatter-eng">ENG-001</span></div>
+      <div style="position:relative;height:210px"><canvas id="cScatter"></canvas></div>
+    </div>
+    <div class="panel">
+      <div class="ptitle">Prediction Error Distribution
+        <span class="tag">Selected Engine</span></div>
+      <div style="position:relative;height:210px"><canvas id="cError"></canvas></div>
+    </div>
+    <div class="panel">
+      <div class="ptitle">Model Comparison — Key Metrics
+        <span class="tag">All Engines</span></div>
+      <div style="position:relative;height:210px"><canvas id="cMetrics"></canvas></div>
+    </div>
+  </div>
+
+  <!-- ROW 3: Sensor Trends | Model Predictions Bar -->
+  <div class="g2">
+    <div class="panel">
+      <div class="ptitle">Sensor Degradation Trends — <span id="trend-lbl">ENG-001</span>
+        <span class="tag">Last 60 cycles</span></div>
+      <div style="position:relative;height:230px"><canvas id="cTrends"></canvas></div>
+    </div>
+    <div class="panel">
+      <div class="ptitle">All Model Predictions vs True RUL
+        <span class="tag" id="pred-lbl">ENG-001</span></div>
+      <div style="position:relative;height:230px"><canvas id="cPreds"></canvas></div>
+    </div>
+  </div>
+
+  <!-- ROW 4: Engine Status Table -->
+  <div class="panel">
+    <div class="ptitle">Engine Status Table — All Active Engines
+      <span class="tag">From PostgreSQL DB</span></div>
+    <div style="overflow-x:auto">
+      <table class="eng-table" id="eng-table">
+        <thead>
+          <tr>
+            <th>Engine</th><th>Cycle</th><th>True RUL</th><th>Predicted</th>
+            <th>Health %</th><th>Condition</th><th>Fault Type</th>
+            <th>Fault Score</th><th>Best Model</th>
+          </tr>
+        </thead>
+        <tbody id="eng-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</div><!-- /page -->
+
+<script>
+// ════════════════════════════════════════════
+// CONFIG
+// ════════════════════════════════════════════
+const API = "http://localhost:5000";
+let sel = "ENG-001";
+let selUnit = 1;
+let refreshMs = 3000;
+let timer = null;
+
+const MCOL = { LSTM:"58a6ff", CNN_LSTM:"3fb950", RandomForest:"ffa657" };
+const MCOL_HEX = {
+  LSTM:"#58a6ff", CNN_LSTM:"#3fb950", RandomForest:"#ffa657"
+};
+
+const FAULT_STYLES = {
+  "None":                { icon:"✅", color:"#3fb950", panelClass:"fault-none",     barColor:"#3fb950" },
+  "ThermalDegradation":  { icon:"🌡️", color:"#ff7b7b", panelClass:"fault-critical", barColor:"#ff7b7b" },
+  "PressureLoss":        { icon:"📉", color:"#ffa657", panelClass:"fault-warn",     barColor:"#ffa657" },
+  "BypassRatioAnomaly":  { icon:"💨", color:"#a78bfa", panelClass:"fault-warn",     barColor:"#a78bfa" },
+  "BleedAirFault":       { icon:"⚙️", color:"#ffa657", panelClass:"fault-warn",     barColor:"#ffa657" },
+  "GeneralDegradation":  { icon:"⚠️", color:"#ffa657", panelClass:"fault-warn",     barColor:"#ffa657" },
+};
+
+const FAULT_DESCS = {
+  "None":               "No fault detected — engine operating normally",
+  "ThermalDegradation": "High temperature sensors indicate compressor/turbine thermal degradation",
+  "PressureLoss":       "Compressor outlet pressure dropping — possible blade erosion or seal leak",
+  "BypassRatioAnomaly": "Bypass ratio deviation — fan or nacelle issue detected",
+  "BleedAirFault":      "Abnormal bleed air readings — possible valve malfunction",
+  "GeneralDegradation": "Multiple sensors show gradual degradation — normal wear pattern",
+};
+
+// ════════════════════════════════════════════
+// CHARTS
+// ════════════════════════════════════════════
+const co = {
+  responsive:true, maintainAspectRatio:false,
+  animation:{duration:300},
+  plugins:{legend:{display:false}},
+};
+
+// RUL Timeline
+const cRUL = new Chart(document.getElementById("cRUL"),{
+  type:"line",
+  data:{labels:[],datasets:[
+    {label:"True RUL",  data:[],borderColor:"#8b949e",borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0,tension:.3},
+    {label:"Predicted", data:[],borderColor:"#58a6ff",borderWidth:2.5,fill:true,backgroundColor:"rgba(88,166,255,.07)",pointRadius:0,tension:.4},
+  ]},
+  options:{...co,
+    plugins:{legend:{display:true,position:"bottom",labels:{color:"#8b949e",font:{size:10},boxWidth:10,padding:10}}},
+    scales:{
+      x:{ticks:{color:"#8b949e",font:{size:9},maxTicksLimit:10},grid:{color:"rgba(255,255,255,.04)"}},
+      y:{ticks:{color:"#8b949e",font:{size:9}},grid:{color:"rgba(255,255,255,.04)"},
+         title:{display:true,text:"RUL (cycles)",color:"#8b949e",font:{size:9}}}
+    }
+  }
+});
+
+// Fleet Health Donut
+const cDonut = new Chart(document.getElementById("cDonut"),{
+  type:"doughnut",
+  data:{labels:["Healthy","Warning","Critical"],
+    datasets:[{data:[0,0,0],backgroundColor:["#3fb950","#ffa657","#ff4757"],borderWidth:0}]},
+  options:{...co,cutout:"65%",
+    plugins:{legend:{display:true,position:"bottom",labels:{color:"#8b949e",font:{size:10},boxWidth:10,padding:10}}}}
+});
+
+// Scatter chart
+const cScatter = new Chart(document.getElementById("cScatter"),{
+  type:"scatter",
+  data:{datasets:[]},
+  options:{...co,
+    plugins:{legend:{display:true,position:"bottom",labels:{color:"#8b949e",font:{size:10},boxWidth:10,padding:8}}},
+    scales:{
+      x:{ticks:{color:"#8b949e",font:{size:9}},grid:{color:"rgba(255,255,255,.04)"},
+         title:{display:true,text:"True RUL (cycles)",color:"#8b949e",font:{size:9}}},
+      y:{ticks:{color:"#8b949e",font:{size:9}},grid:{color:"rgba(255,255,255,.04)"},
+         title:{display:true,text:"Predicted RUL (cycles)",color:"#8b949e",font:{size:9}}}
+    }
+  }
+});
+
+// Error distribution (bar/histogram)
+const cError = new Chart(document.getElementById("cError"),{
+  type:"bar",
+  data:{labels:[],datasets:[]},
+  options:{...co,
+    plugins:{legend:{display:true,position:"bottom",labels:{color:"#8b949e",font:{size:10},boxWidth:10,padding:8}}},
+    scales:{
+      x:{ticks:{color:"#8b949e",font:{size:9},maxRotation:0},grid:{color:"rgba(255,255,255,.04)"},
+         title:{display:true,text:"Error (Predicted - True)",color:"#8b949e",font:{size:9}}},
+      y:{ticks:{color:"#8b949e",font:{size:9}},grid:{color:"rgba(255,255,255,.04)"},
+         title:{display:true,text:"Count",color:"#8b949e",font:{size:9}}}
+    }
+  }
+});
+
+// Metrics bar chart (RMSE, MAE)
+const cMetrics = new Chart(document.getElementById("cMetrics"),{
+  type:"bar",
+  data:{labels:[],datasets:[]},
+  options:{...co,
+    plugins:{legend:{display:true,position:"bottom",labels:{color:"#8b949e",font:{size:10},boxWidth:10,padding:8}}},
+    scales:{
+      x:{ticks:{color:"#8b949e",font:{size:9}},grid:{color:"rgba(255,255,255,.04)"}},
+      y:{ticks:{color:"#8b949e",font:{size:9}},grid:{color:"rgba(255,255,255,.04)"},
+         title:{display:true,text:"Value (lower is better)",color:"#8b949e",font:{size:9}}}
+    }
+  }
+});
+
+// Sensor trends (multi-line)
+const cTrends = new Chart(document.getElementById("cTrends"),{
+  type:"line",
+  data:{labels:[],datasets:[]},
+  options:{...co,
+    plugins:{legend:{display:true,position:"bottom",labels:{color:"#8b949e",font:{size:9},boxWidth:8,padding:8}}},
+    scales:{
+      x:{ticks:{color:"#8b949e",font:{size:9},maxTicksLimit:8},grid:{color:"rgba(255,255,255,.04)"}},
+      y:{ticks:{color:"#8b949e",font:{size:9}},grid:{color:"rgba(255,255,255,.04)"},
+         title:{display:true,text:"Sensor Value (normalized)",color:"#8b949e",font:{size:9}}}
+    }
+  }
+});
+
+// Model predictions horizontal bar
+const cPreds = new Chart(document.getElementById("cPreds"),{
+  type:"bar",
+  data:{labels:[],datasets:[]},
+  options:{...co,
+    indexAxis:"y",
+    plugins:{legend:{display:true,position:"bottom",labels:{color:"#8b949e",font:{size:10},boxWidth:10,padding:8}}},
+    scales:{
+      x:{ticks:{color:"#8b949e",font:{size:9}},grid:{color:"rgba(255,255,255,.04)"},
+         title:{display:true,text:"RUL (cycles)",color:"#8b949e",font:{size:9}}},
+      y:{ticks:{color:"#8b949e",font:{size:9}},grid:{color:"rgba(255,255,255,.04)"}}
+    }
+  }
+});
+
+// ════════════════════════════════════════════
+// HELPERS
+// ════════════════════════════════════════════
+function hexToRgba(hex, a) {
+  const r=parseInt(hex.slice(1,3),16);const g=parseInt(hex.slice(3,5),16);const b=parseInt(hex.slice(5,7),16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+function makeBins(data, nBins=12) {
+  if(!data.length) return {labels:[],counts:[]};
+  const mn=Math.min(...data), mx=Math.max(...data);
+  const w=(mx-mn)/nBins||1;
+  const labels=[]; const counts=new Array(nBins).fill(0);
+  for(let i=0;i<nBins;i++) labels.push(Math.round(mn+i*w));
+  data.forEach(v=>{ const bi=Math.min(nBins-1,Math.floor((v-mn)/w)); counts[bi]++; });
+  return {labels,counts};
+}
+
+function normalize(arr) {
+  const mn=Math.min(...arr), mx=Math.max(...arr);
+  if(mx===mn) return arr.map(()=>0.5);
+  return arr.map(v=>(v-mn)/(mx-mn));
+}
+
+// ════════════════════════════════════════════
+// FAULT PANEL UPDATE
+// ════════════════════════════════════════════
+function updateFaultPanel(faultType, faultScore, solution) {
+  const style = FAULT_STYLES[faultType] || FAULT_STYLES["None"];
+  const desc  = FAULT_DESCS[faultType]  || "";
+
+  const panel = document.getElementById("fault-panel");
+  panel.className = "fault-panel " + style.panelClass;
+
+  document.getElementById("fault-icon").textContent  = style.icon;
+  document.getElementById("fault-name").textContent  = faultType === "None" ? "Engine Healthy" : faultType.replace(/([A-Z])/g," $1").trim();
+  document.getElementById("fault-name").style.color  = style.color;
+  document.getElementById("fault-desc").textContent  = desc;
+  document.getElementById("fault-pct").textContent   = faultScore + "%";
+  document.getElementById("fault-bar").style.width   = Math.min(100,faultScore) + "%";
+  document.getElementById("fault-bar").style.background = style.barColor;
+
+  // solution list
+  const solList = typeof solution === "string" ? JSON.parse(solution) : solution;
+  document.getElementById("solution-list").innerHTML =
+    (Array.isArray(solList) ? solList : [solList]).map((sol, i) => `
+      <div class="solution-item">
+        <div class="sol-num">${i+1}</div>
+        <div>${sol}</div>
+      </div>`).join("");
+}
+
+// ════════════════════════════════════════════
+// ENGINE STATUS TABLE
+// ════════════════════════════════════════════
+function updateEngineTable(engines) {
+  const tbody = document.getElementById("eng-tbody");
+  const rows = Object.values(engines);
+  if(!rows.length) return;
+
+  tbody.innerHTML = rows.map(e => {
+    const c = (e.condition||"Healthy").toLowerCase();
+    const bclass = c==="healthy"?"b-h":c==="warning"?"b-w":"b-c";
+    const hpct = e.health_pct || Math.round(e.true_rul/125*100);
+    const hcol = hpct>60?"#3fb950":hpct>30?"#ffa657":"#ff7b7b";
+    const ft = e.fault_type || "None";
+    const faultCell = ft!=="None"
+      ? `<span class="fault-tag">${ft.replace(/([A-Z])/g," $1").trim()}</span>`
+      : `<span class="fault-none-tag">—</span>`;
+    const fs = e.fault_score || 0;
+    const fscoreColor = fs>60?"#ff7b7b":fs>30?"#ffa657":"#3fb950";
+
+    return `<tr>
+      <td style="font-weight:700;color:#58a6ff">${e.engine_id||("ENG-"+String(e.unit).padStart(3,"0"))}</td>
+      <td style="font-family:monospace">${e.cycle||0}</td>
+      <td style="font-weight:700">${e.true_rul||0}</td>
+      <td style="color:#58a6ff">${e.pred_rul||0}</td>
+      <td>
+        <div style="display:flex;align-items:center;gap:6px">
+          <div class="health-bar"><div class="health-fill" style="width:${hpct}%;background:${hcol}"></div></div>
+          <span style="font-size:11px;color:${hcol}">${hpct}%</span>
+        </div>
+      </td>
+      <td><span class="badge ${bclass}">${e.condition||"Healthy"}</span></td>
+      <td>${faultCell}</td>
+      <td style="color:${fscoreColor};font-weight:700">${fs}%</td>
+      <td style="color:#8b949e;font-size:11px">${e.best_model||"—"}</td>
+    </tr>`;
+  }).join("");
+}
+
+// ════════════════════════════════════════════
+// MAIN UPDATE
+// ════════════════════════════════════════════
+async function update() {
+  document.getElementById("clock").textContent = new Date().toLocaleTimeString();
+
+  // 1. Fetch live fleet data
+  let live;
+  try {
+    const r = await fetch(`${API}/live`);
+    if(!r.ok) throw new Error();
+    live = await r.json();
+    document.getElementById("conn-txt").textContent = "Live · 3s";
+    document.getElementById("conn-txt").style.color = "#3fb950";
+    document.getElementById("err-bar").style.display = "none";
+  } catch(e) {
+    document.getElementById("conn-txt").textContent = "Backend offline";
+    document.getElementById("conn-txt").style.color = "#ff7b7b";
+    document.getElementById("err-bar").style.display = "block";
+    return;
+  }
+
+  const engines = live.engines || {};
+  const selEng  = engines[sel] || {};
+
+  // 2. Fetch history, scatter, errors, trends, metrics in parallel
+  const unit = parseInt(sel.replace("ENG-",""));
+  const [histR, scatR, errR, trendR, metricR] = await Promise.allSettled([
+    fetch(`${API}/history/${unit}`).then(r=>r.json()),
+    fetch(`${API}/scatter/${unit}`).then(r=>r.json()),
+    fetch(`${API}/errors/${unit}`).then(r=>r.json()),
+    fetch(`${API}/sensor_trends/${unit}`).then(r=>r.json()),
+    fetch(`${API}/metrics`).then(r=>r.json()),
+  ]);
+
+  const hist   = histR.status==="fulfilled"   ? histR.value   : null;
+  const scat   = scatR.status==="fulfilled"   ? scatR.value   : null;
+  const errs   = errR.status==="fulfilled"    ? errR.value    : null;
+  const trends = trendR.status==="fulfilled"  ? trendR.value  : null;
+  const metrics= metricR.status==="fulfilled" ? metricR.value : null;
+
+  // ── Engine selector ──────────────────────────────────────
+  const selEl = document.getElementById("eng-sel");
+  if(selEl.options.length===0 && Object.keys(engines).length>0) {
+    Object.keys(engines).sort().forEach(eid=>{
+      const o=document.createElement("option");
+      o.value=eid; o.textContent=eid; selEl.appendChild(o);
+    });
+    selEl.value=sel;
+  }
+
+  // ── KPI ──────────────────────────────────────────────────
+  document.getElementById("kavg").textContent   = live.avg_rul??0;
+  document.getElementById("kok").textContent    = live.healthy??0;
+  document.getElementById("kwn").textContent    = live.warning??0;
+  document.getElementById("kcr").textContent    = live.critical??0;
+  document.getElementById("kfault").textContent =
+    Object.values(engines).filter(e=>e.fault_type&&e.fault_type!=="None").length;
+  document.getElementById("best-lbl").textContent =
+    "Best model: " + (live.best_model||"—");
+
+  // ── Alert zone ───────────────────────────────────────────
+  let alertHTML="";
+  Object.values(engines).forEach(e=>{
+    if(e.true_rul<30)
+      alertHTML+=`<div class="alert ac">
+        <div class="ai">🚨</div><div>
+        <div class="at">${e.engine_id} — CRITICAL: RUL=${e.true_rul} cycles</div>
+        <div class="as">Immediate maintenance required! Cycle ${e.cycle} | Fault: ${e.fault_type||"None"}</div>
+        </div></div>`;
+    else if(e.true_rul<60)
+      alertHTML+=`<div class="alert aw">
+        <div class="ai">⚠️</div><div>
+        <div class="at">${e.engine_id} — WARNING: RUL=${e.true_rul} cycles</div>
+        <div class="as">Schedule maintenance soon. Fault: ${e.fault_type||"None"}</div>
+        </div></div>`;
+  });
+  document.getElementById("alert-zone").innerHTML=alertHTML;
+
+  // ── Fault Panel ──────────────────────────────────────────
+  if(selEng.fault_type!==undefined) {
+    updateFaultPanel(selEng.fault_type, selEng.fault_score||0, selEng.solution||[]);
+  }
+
+  // ── Fleet health donut ───────────────────────────────────
+  cDonut.data.datasets[0].data=[live.healthy||0,live.warning||0,live.critical||0];
+  cDonut.update("none");
+
+  // ── RUL Timeline ─────────────────────────────────────────
+  if(hist && hist.cycles && hist.cycles.length>0) {
+    cRUL.data.labels            = hist.cycles.map(c=>"Cy"+c);
+    cRUL.data.datasets[0].data  = hist.true_rul;
+    cRUL.data.datasets[1].data  = hist.pred_rul;
+    cRUL.update("none");
+  }
+  document.getElementById("rul-lbl").textContent   = sel;
+  document.getElementById("trend-lbl").textContent = sel;
+  document.getElementById("pred-lbl").textContent  = sel;
+  document.getElementById("scatter-eng").textContent = sel;
+
+  // ── Scatter chart ────────────────────────────────────────
+  if(scat && Object.keys(scat).length>0) {
+    cScatter.data.datasets = Object.entries(scat).map(([mname, d])=>({
+      label: mname,
+      data: d.true.map((t,i)=>({x:t, y:d.pred[i]})),
+      backgroundColor: hexToRgba(MCOL_HEX[mname]||"#8b949e", 0.7),
+      pointRadius: 5,
+      pointHoverRadius: 7,
+    }));
+    // perfect prediction line
+    const allTrue = Object.values(scat).flatMap(d=>d.true);
+    if(allTrue.length>0) {
+      const mn=Math.min(...allTrue), mx=Math.max(...allTrue);
+      cScatter.data.datasets.push({
+        label:"Perfect Prediction",
+        data:[{x:mn,y:mn},{x:mx,y:mx}],
+        borderColor:"rgba(255,255,255,.3)",
+        borderDash:[4,3],borderWidth:1.5,
+        type:"line", fill:false, pointRadius:0,
+      });
+    }
+    cScatter.update("none");
+  }
+
+  // ── Error Distribution ───────────────────────────────────
+  if(errs && Object.keys(errs).length>0) {
+    const models = Object.keys(errs).filter(m=>errs[m].errors.length>0);
+    if(models.length>0) {
+      // bin each model's errors
+      const allErrs = models.flatMap(m=>errs[m].errors);
+      const mn=Math.min(...allErrs)-5, mx=Math.max(...allErrs)+5;
+      const nBins=12, binW=(mx-mn)/nBins;
+      const binLabels=Array.from({length:nBins},(_,i)=>Math.round(mn+i*binW));
+
+      cError.data.labels   = binLabels;
+      cError.data.datasets = models.map(m=>{
+        const counts=new Array(nBins).fill(0);
+        errs[m].errors.forEach(v=>{
+          const bi=Math.min(nBins-1,Math.floor((v-mn)/binW));
+          if(bi>=0) counts[bi]++;
+        });
+        const col = MCOL_HEX[m]||"#8b949e";
+        return {
+          label:`${m} μ=${errs[m].mean} σ=${errs[m].std}`,
+          data:counts,
+          backgroundColor: hexToRgba(col,0.6),
+          borderColor: col, borderWidth:1,
+        };
+      });
+      cError.update("none");
+    }
+  }
+
+  // ── Model Metrics Bar ────────────────────────────────────
+  if(metrics && Object.keys(metrics).length>0) {
+    const mnames = Object.keys(metrics);
+    cMetrics.data.labels   = ["RMSE","MAE"];
+    cMetrics.data.datasets = mnames.map(m=>({
+      label: m,
+      data: [metrics[m].rmse, metrics[m].mae],
+      backgroundColor: hexToRgba(MCOL_HEX[m]||"#8b949e",0.75),
+      borderColor: MCOL_HEX[m]||"#8b949e",
+      borderWidth:1, borderRadius:3,
+    }));
+    cMetrics.options.plugins.legend.display=true;
+    cMetrics.update("none");
+  }
+
+  // ── Sensor Trends ────────────────────────────────────────
+  if(trends && Object.keys(trends).length>0) {
+    const SENSORS_TO_SHOW = ["sensor2","sensor3","sensor7","sensor14","sensor20"];
+    const SCOLS = ["#58a6ff","#ff7b7b","#3fb950","#ffa657","#a78bfa"];
+    const SNAMES = {
+      sensor2:"LPC Temp",sensor3:"HPC Temp",sensor7:"HPC Pres",
+      sensor14:"Bypass Ratio",sensor20:"HP Turbine Bleed"
+    };
+    const maxLen = Math.max(...SENSORS_TO_SHOW.map(s=>(trends[s]||[]).length));
+    cTrends.data.labels = Array.from({length:maxLen},(_,i)=>i+1);
+    cTrends.data.datasets = SENSORS_TO_SHOW
+      .filter(s=>trends[s]&&trends[s].length>0)
+      .map((s,i)=>({
+        label: SNAMES[s]||s,
+        data: normalize(trends[s]),
+        borderColor: SCOLS[i],
+        borderWidth: 1.5, fill:false, pointRadius:0, tension:.3,
+      }));
+    cTrends.update("none");
+  }
+
+  // ── Model Predictions Horizontal Bar ────────────────────
+  if(selEng.all_preds && Object.keys(selEng.all_preds).length>0) {
+    const trueRUL = selEng.true_rul;
+    const pnames  = Object.keys(selEng.all_preds);
+    cPreds.data.labels   = pnames;
+    cPreds.data.datasets = [
+      {
+        label:"Predicted RUL",
+        data: pnames.map(m=>selEng.all_preds[m]),
+        backgroundColor: pnames.map(m=>hexToRgba(MCOL_HEX[m]||"#8b949e",0.75)),
+        borderColor:     pnames.map(m=>MCOL_HEX[m]||"#8b949e"),
+        borderWidth:1, borderRadius:4,
+      },
+    ];
+    // add true RUL reference line annotation manually via plugin
+    cPreds.options.plugins.annotation = {};
+    cPreds.update("none");
+
+    // draw true RUL line as a separate dataset
+    cPreds.data.datasets.push({
+      label:`True RUL = ${trueRUL}`,
+      data: pnames.map(()=>trueRUL),
+      borderColor:"rgba(255,255,255,.4)",
+      borderDash:[4,3],borderWidth:1.5,
+      type:"line",fill:false,pointRadius:0,
+    });
+    cPreds.update("none");
+  }
+
+  // ── Engine status table ──────────────────────────────────
+  updateEngineTable(engines);
+}
+
+// ════════════════════════════════════════════
+// CONTROLS
+// ════════════════════════════════════════════
+function pickEng(id) {
+  sel = id;
+  selUnit = parseInt(id.replace("ENG-",""));
+  // clear charts that are engine-specific
+  cScatter.data.datasets=[]; cScatter.update("none");
+  cError.data.datasets=[];   cError.update("none");
+  cTrends.data.datasets=[];  cTrends.update("none");
+  update();
+}
+
+function setRefresh(ms) {
+  refreshMs=ms;
+  clearInterval(timer);
+  timer=setInterval(update,refreshMs);
+}
+
+// Clock
+setInterval(()=>{
+  document.getElementById("clock").textContent=new Date().toLocaleTimeString();
+},1000);
+
+// Start
+update();
+timer=setInterval(update,refreshMs);
+</script>
+</body>
+</html>

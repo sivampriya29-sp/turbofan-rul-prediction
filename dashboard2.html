@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TurboWatch — Turbofan RUL Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  :root {
+    --bg:        #f4f6f9;
+    --bg2:       #ffffff;
+    --bg3:       #f8fafc;
+    --border:    #e2e8f0;
+    --accent:    #0284c7;
+    --accent2:   #7c3aed;
+    --green:     #059669;
+    --amber:     #d97706;
+    --red:       #dc2626;
+    --text:      #1e293b;
+    --text2:     #334155;
+    --muted:     #64748b;
+    --font-mono: 'JetBrains Mono', monospace;
+    --font-main: 'Syne', sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-main); overflow-x: hidden; }
+ 
+  /* ── Header ── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 24px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 100;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-icon {
+    width: 32px; height: 32px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+  }
+  .logo-text { font-size: 18px; font-weight: 800; letter-spacing: -0.5px; color: var(--text); }
+  .logo-sub  { font-size: 11px; color: var(--muted); font-family: var(--font-mono); margin-top: 1px; }
+  .header-right { display: flex; align-items: center; gap: 20px; }
+  .live-badge {
+    display: flex; align-items: center; gap: 6px;
+    padding: 4px 12px; border-radius: 20px;
+    background: rgba(5,150,105,0.10);
+    border: 1px solid rgba(5,150,105,0.3);
+    font-family: var(--font-mono); font-size: 11px; color: var(--green);
+  }
+  .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); animation: blink 1.4s ease-in-out infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+  .clock { font-family: var(--font-mono); font-size: 13px; color: var(--muted); }
+ 
+  /* ── Layout ── */
+  .main { display: grid; grid-template-columns: 270px 1fr; gap: 0; min-height: calc(100vh - 61px); }
+ 
+  /* ── Sidebar ── */
+  .sidebar {
+    background: var(--bg2);
+    border-right: 1px solid var(--border);
+    padding: 16px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .sidebar-title {
+    font-size: 10px; font-family: var(--font-mono); color: var(--muted);
+    letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 4px;
+  }
+ 
+  .engine-card {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px; cursor: pointer;
+    transition: border-color 0.2s, box-shadow 0.2s, transform 0.15s;
+  }
+  .engine-card:hover { border-color: #93c5fd; transform: translateX(2px); box-shadow: 0 2px 8px rgba(2,132,199,0.1); }
+  .engine-card.active { border-color: var(--accent); background: rgba(2,132,199,0.04); box-shadow: 0 0 0 2px rgba(2,132,199,0.15); }
+  .engine-card.critical { border-color: rgba(220,38,38,0.4); background: rgba(220,38,38,0.02); }
+  .engine-card.warning  { border-color: rgba(217,119,6,0.4);  background: rgba(217,119,6,0.02); }
+ 
+  .eng-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .eng-id { font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--text); }
+  .status-pill {
+    font-size: 9px; font-family: var(--font-mono); padding: 2px 8px;
+    border-radius: 20px; text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  .pill-healthy  { background: rgba(5,150,105,0.10); color: var(--green); border: 1px solid rgba(5,150,105,0.25); }
+  .pill-warning  { background: rgba(217,119,6,0.10); color: var(--amber); border: 1px solid rgba(217,119,6,0.25); }
+  .pill-critical { background: rgba(220,38,38,0.10); color: var(--red);   border: 1px solid rgba(220,38,38,0.25); animation: pulse-red 1.5s ease-in-out infinite; }
+  @keyframes pulse-red { 0%,100%{opacity:1} 50%{opacity:0.5} }
+ 
+  .rul-bar-bg { height: 5px; background: #e2e8f0; border-radius: 3px; margin: 7px 0; }
+  .rul-bar    { height: 100%; border-radius: 3px; transition: width 0.8s ease; }
+  .eng-stats  { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-family: var(--font-mono); }
+ 
+  .fault-btn {
+    width: 100%; margin-top: 8px; padding: 5px;
+    font-family: var(--font-mono); font-size: 10px;
+    border-radius: 6px; border: 1px solid var(--border);
+    background: transparent; color: var(--muted); cursor: pointer;
+    transition: all 0.2s;
+  }
+  .fault-btn:hover { border-color: var(--red); color: var(--red); background: rgba(220,38,38,0.05); }
+  .fault-btn.active { background: rgba(220,38,38,0.08); border-color: var(--red); color: var(--red); }
+ 
+  /* ── Main content ── */
+  .content { padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+ 
+  /* ── KPI row ── */
+  .kpi-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .kpi {
+    background: var(--bg2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px; position: relative; overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  }
+  .kpi::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  }
+  .kpi.accent::before  { background: var(--accent); }
+  .kpi.green::before   { background: var(--green); }
+  .kpi.amber::before   { background: var(--amber); }
+  .kpi.red::before     { background: var(--red); }
+  .kpi.purple::before  { background: var(--accent2); }
+  .kpi-label { font-size: 10px; font-family: var(--font-mono); color: var(--muted); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 8px; }
+  .kpi-value { font-size: 28px; font-weight: 800; line-height: 1; color: var(--text); }
+  .kpi-sub   { font-size: 10px; color: var(--muted); margin-top: 5px; font-family: var(--font-mono); }
+ 
+  /* ── Grid ── */
+  .charts-grid  { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .charts-grid3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 14px; }
+ 
+  .panel {
+    background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  }
+  .panel-title {
+    font-size: 11px; font-family: var(--font-mono); color: var(--muted);
+    letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 14px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .panel-badge {
+    font-size: 9px; padding: 2px 8px; border-radius: 4px;
+    background: rgba(2,132,199,0.08); color: var(--accent); border: 1px solid rgba(2,132,199,0.2);
+  }
+ 
+  /* ── Sensor table ── */
+  .sensor-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 7px 0; border-bottom: 1px solid var(--border);
+    font-size: 11px; font-family: var(--font-mono);
+  }
+  .sensor-row:last-child { border-bottom: none; }
+  .sensor-name  { width: 80px; color: var(--muted); }
+  .sensor-track { flex: 1; height: 4px; background: #e2e8f0; border-radius: 2px; }
+  .sensor-fill  { height: 100%; border-radius: 2px; transition: width 0.6s ease; }
+  .sensor-val   { width: 75px; text-align: right; color: var(--text2); }
+  .sensor-trend { width: 14px; text-align: center; font-size: 10px; }
+ 
+  /* ── Model comparison ── */
+  .model-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 11px;
+  }
+  .model-row:last-child { border-bottom: none; }
+  .model-name   { width: 110px; font-family: var(--font-mono); color: var(--muted); }
+  .model-bar-bg { flex: 1; height: 6px; background: #e2e8f0; border-radius: 3px; }
+  .model-bar-fill { height: 100%; border-radius: 3px; transition: width 0.8s ease; }
+  .model-rul    { width: 50px; text-align: right; font-family: var(--font-mono); font-weight: 600; color: var(--text); }
+ 
+  /* ── Alert ── */
+  .alert-banner {
+    border-radius: 10px; padding: 12px 16px;
+    display: flex; align-items: center; gap: 12px;
+    font-size: 12px; font-family: var(--font-mono);
+    animation: slideIn 0.3s ease;
+  }
+  @keyframes slideIn { from{transform:translateY(-8px);opacity:0} to{transform:translateY(0);opacity:1} }
+  .alert-critical { background: rgba(220,38,38,0.07); border: 1px solid rgba(220,38,38,0.3); color: var(--red); }
+  .alert-warning  { background: rgba(217,119,6,0.07);  border: 1px solid rgba(217,119,6,0.3);  color: var(--amber); }
+ 
+  /* ── Controls ── */
+  .controls-bar {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--bg2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .ctrl-label { font-size: 11px; font-family: var(--font-mono); color: var(--muted); }
+  .ctrl-btn {
+    padding: 5px 14px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--bg3);
+    color: var(--muted); font-family: var(--font-mono); font-size: 11px; cursor: pointer;
+    transition: all 0.2s;
+  }
+  .ctrl-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(2,132,199,0.06); }
+  .ctrl-btn.on    { border-color: var(--accent); color: var(--accent); background: rgba(2,132,199,0.08); font-weight: 600; }
+ 
+  canvas { display: block; }
+</style>
+</head>
+<body>
+ 
+<!-- Header -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">✈</div>
+    <div>
+      <div class="logo-text">TurboWatch</div>
+      <div class="logo-sub">NASA C-MAPSS · RUL Prediction System</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="live-badge"><div class="live-dot"></div> LIVE SIM</div>
+    <div class="clock" id="clock">--:--:--</div>
+  </div>
+</header>
+ 
+<!-- Main -->
+<div class="main">
+ 
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-title">Fleet — 6 Engines</div>
+    <div id="engine-list"></div>
+  </div>
+ 
+  <!-- Content -->
+  <div class="content">
+ 
+    <div id="alert-zone"></div>
+ 
+    <!-- Controls -->
+    <div class="controls-bar">
+      <span class="ctrl-label">Speed:</span>
+      <button class="ctrl-btn on" onclick="setSpeed(1000,this)">1s</button>
+      <button class="ctrl-btn"   onclick="setSpeed(500,this)">0.5s</button>
+      <button class="ctrl-btn"   onclick="setSpeed(2000,this)">2s</button>
+      <span style="width:1px;height:20px;background:var(--border);display:inline-block;margin:0 4px;"></span>
+      <button class="ctrl-btn" id="pause-btn" onclick="togglePause(this)">⏸ Pause</button>
+      <button class="ctrl-btn" onclick="resetAll()">↺ Reset All</button>
+      <span class="ctrl-label" style="margin-left:auto;">Selected: <span id="sel-label" style="color:var(--accent);font-weight:600">ENG-001</span></span>
+    </div>
+ 
+    <!-- KPI row -->
+    <div class="kpi-row">
+      <div class="kpi accent">
+        <div class="kpi-label">Fleet Avg RUL</div>
+        <div class="kpi-value" id="kpi-avg" style="color:var(--accent)">—</div>
+        <div class="kpi-sub">cycles remaining</div>
+      </div>
+      <div class="kpi green">
+        <div class="kpi-label">Healthy</div>
+        <div class="kpi-value" id="kpi-healthy" style="color:var(--green)">—</div>
+        <div class="kpi-sub">engines RUL &gt; 80</div>
+      </div>
+      <div class="kpi amber">
+        <div class="kpi-label">Warning</div>
+        <div class="kpi-value" id="kpi-warn" style="color:var(--amber)">—</div>
+        <div class="kpi-sub">engines RUL 30–80</div>
+      </div>
+      <div class="kpi red">
+        <div class="kpi-label">Critical</div>
+        <div class="kpi-value" id="kpi-crit" style="color:var(--red)">—</div>
+        <div class="kpi-sub">engines RUL &lt; 30</div>
+      </div>
+      <div class="kpi purple">
+        <div class="kpi-label">Confidence</div>
+        <div class="kpi-value" id="kpi-conf" style="color:var(--accent2)">—</div>
+        <div class="kpi-sub">LSTM prediction</div>
+      </div>
+    </div>
+
+    <div class="charts-grid3">
+      <div class="panel">
+        <div class="panel-title">
+          RUL Timeline — <span id="chart-eng-label">ENG-001</span>
+          <span class="panel-badge">LSTM Best</span>
+        </div>
+        <div style="position:relative;height:200px;">
+          <canvas id="rulChart"></canvas>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Model Predictions</div>
+        <div id="model-bars"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Fleet Health</div>
+        <div style="position:relative;height:160px;">
+          <canvas id="healthChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="panel">
+        <div class="panel-title">Live Sensor Readings — <span id="sensor-eng-label">ENG-001</span></div>
+        <div id="sensor-table"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">
+          Sensor Degradation History
+          <span class="panel-badge">30-cycle window</span>
+        </div>
+        <div style="position:relative;height:220px;">
+          <canvas id="sensorHistory"></canvas>
+        </div>
+      </div>
+    </div>
+ 
+  </div>
+</div>
+ 
+<script>
+
+const SENSORS = [
+  {key:'sensor2',  base:642.0,  trend:+0.10, noise:0.5,  name:'LPC outlet temp',   unit:'°R'},
+  {key:'sensor3',  base:1590.0, trend:-0.20, noise:2.0,  name:'HPC outlet temp',   unit:'°R'},
+  {key:'sensor4',  base:1408.0, trend:-0.15, noise:2.0,  name:'LPT outlet temp',   unit:'°R'},
+  {key:'sensor7',  base:554.0,  trend:+0.05, noise:0.5,  name:'HPC outlet pres',   unit:'psia'},
+  {key:'sensor11', base:47.5,   trend:+0.02, noise:0.3,  name:'Coolant bleed',     unit:'%'},
+  {key:'sensor12', base:521.0,  trend:+0.05, noise:0.5,  name:'Fuel/core ratio',   unit:'psia'},
+  {key:'sensor14', base:8138.0, trend:+0.80, noise:10.0, name:'Bypass ratio',      unit:'rpm'},
+  {key:'sensor20', base:38.9,   trend:+0.02, noise:0.3,  name:'HP turbine bleed',  unit:'%'},
+  {key:'sensor21', base:23.4,   trend:-0.01, noise:0.2,  name:'LP turbine bleed',  unit:'%'},
+];
+ 
+const ENGINE_PROFILES = [
+  {id:'ENG-001', maxRUL:200, degRate:1.0, startCycle:50},
+  {id:'ENG-002', maxRUL:160, degRate:1.3, startCycle:40},
+  {id:'ENG-003', maxRUL:75,  degRate:1.8, startCycle:55},
+  {id:'ENG-004', maxRUL:280, degRate:0.8, startCycle:70},
+  {id:'ENG-005', maxRUL:45,  degRate:2.2, startCycle:35},
+  {id:'ENG-006', maxRUL:130, degRate:1.1, startCycle:30},
+];
+ 
+const engines = {};
+ENGINE_PROFILES.forEach(p => {
+  engines[p.id] = {
+    ...p, cycle: p.startCycle,
+    sensorHistory: Object.fromEntries(SENSORS.map(s=>[s.key,[]])),
+    rulHistory: [], predHistory: [], faultActive: false,
+  };
+  for(let i=0;i<p.startCycle;i++) stepEngine(engines[p.id], false);
+});
+ 
+function getSensor(eng, s) {
+  const deg = eng.cycle / Math.max(1, eng.maxRUL);
+  let val = s.base + s.trend * eng.cycle * eng.degRate + (Math.random()-0.5)*s.noise;
+  if(deg > 0.8) { const acc=(deg-0.8)*5; val += s.trend*eng.cycle*acc*eng.degRate; }
+  if(eng.faultActive && ['sensor3','sensor4','sensor7'].includes(s.key))
+    val += Math.abs(s.trend)*eng.cycle*1.5;
+  return +val.toFixed(3);
+}
+ 
+function stepEngine(eng, record=true) {
+  eng.cycle++;
+  SENSORS.forEach(s => {
+    const v = getSensor(eng, s);
+    eng.sensorHistory[s.key].push(v);
+    if(eng.sensorHistory[s.key].length > 80) eng.sensorHistory[s.key].shift();
+  });
+  const rul = Math.max(0, eng.maxRUL - eng.cycle);
+  if(record){ eng.rulHistory.push(rul); if(eng.rulHistory.length>60) eng.rulHistory.shift(); }
+}
+ 
+function predictRUL(eng) {
+  const t = Math.max(0, eng.maxRUL - eng.cycle);
+  const jit = n => Math.max(0, Math.round(t + (Math.random()-0.4)*n));
+  const lstm=jit(6), cnn=jit(9), xgb=jit(12), rf=jit(18), gb=jit(14);
+  const ensemble = Math.round(lstm*0.35+cnn*0.25+xgb*0.20+rf*0.12+gb*0.08);
+  const conf = Math.min(99, Math.max(70, 93+(Math.random()-0.5)*6));
+  return {lstm,cnn,xgboost:xgb,random_forest:rf,gradient_boost:gb,ensemble,confidence:conf.toFixed(1),trueRUL:t};
+}
+ 
+function getStatus(rul){ return rul>=80?'healthy':rul>=30?'warning':'critical'; }
+
+let selectedEng='ENG-001', paused=false, speed=1000, timer=null;
+
+const co = { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}} };
+const GRID = 'rgba(0,0,0,0.06)';
+const TICK = '#94a3b8';
+ 
+const rulChart = new Chart(document.getElementById('rulChart'),{
+  type:'line',
+  data:{ labels:[], datasets:[
+    {label:'True RUL', data:[], borderColor:'#94a3b8', borderDash:[4,3], borderWidth:1.5, fill:false, pointRadius:0, tension:0.3},
+    {label:'LSTM',     data:[], borderColor:'#0284c7', borderWidth:2.5,  fill:true, backgroundColor:'rgba(2,132,199,0.07)', pointRadius:0, tension:0.4},
+    {label:'Ensemble', data:[], borderColor:'#7c3aed', borderWidth:1.5,  fill:false, borderDash:[3,2], pointRadius:0, tension:0.3},
+  ]},
+  options:{...co,
+    plugins:{legend:{display:true,position:'bottom',labels:{color:TICK,font:{size:10,family:'JetBrains Mono'},boxWidth:10,padding:12}}},
+    scales:{
+      x:{ticks:{color:TICK,font:{size:9,family:'JetBrains Mono'},maxTicksLimit:8},grid:{color:GRID}},
+      y:{ticks:{color:TICK,font:{size:9,family:'JetBrains Mono'}},grid:{color:GRID},
+         title:{display:true,text:'RUL (cycles)',color:TICK,font:{size:9}}}
+    }
+  }
+});
+ 
+const healthChart = new Chart(document.getElementById('healthChart'),{
+  type:'doughnut',
+  data:{labels:['Healthy','Warning','Critical'],
+    datasets:[{data:[4,1,1],backgroundColor:['#059669','#d97706','#dc2626'],borderWidth:2,borderColor:'#ffffff',hoverOffset:4}]},
+  options:{...co,cutout:'70%',
+    plugins:{legend:{display:true,position:'bottom',
+      labels:{color:'#64748b',font:{size:10,family:'JetBrains Mono'},boxWidth:10,padding:12}}}}
+});
+ 
+const sensorHistChart = new Chart(document.getElementById('sensorHistory'),{
+  type:'line',
+  data:{labels:[],datasets:[
+    {label:'sensor2(norm)',  data:[],borderColor:'#0284c7',borderWidth:1.5,fill:false,pointRadius:0,tension:0.3},
+    {label:'sensor3(norm)',  data:[],borderColor:'#dc2626',borderWidth:1.5,fill:false,pointRadius:0,tension:0.3},
+    {label:'sensor14(norm)', data:[],borderColor:'#059669',borderWidth:1.5,fill:false,pointRadius:0,tension:0.3},
+    {label:'sensor11(norm)', data:[],borderColor:'#d97706',borderWidth:1.5,fill:false,pointRadius:0,tension:0.3},
+  ]},
+  options:{...co,
+    plugins:{legend:{display:true,position:'bottom',labels:{color:TICK,font:{size:9,family:'JetBrains Mono'},boxWidth:8,padding:10}}},
+    scales:{
+      x:{ticks:{color:TICK,font:{size:9},maxTicksLimit:8},grid:{color:GRID}},
+      y:{ticks:{color:TICK,font:{size:9}},grid:{color:GRID},min:0,max:1,
+         title:{display:true,text:'Normalised',color:TICK,font:{size:9}}}
+    }
+  }
+});
+
+function normalise(arr){
+  if(!arr.length) return arr;
+  const mn=Math.min(...arr),mx=Math.max(...arr);
+  if(mx===mn) return arr.map(()=>0.5);
+  return arr.map(v=>(v-mn)/(mx-mn));
+}
+ 
+function renderAll(){
+  const preds={};
+  Object.keys(engines).forEach(id=>preds[id]=predictRUL(engines[id]));
+ 
+  // KPIs
+  const ruls=Object.values(engines).map(e=>Math.max(0,e.maxRUL-e.cycle));
+  document.getElementById('kpi-avg').textContent     = Math.round(ruls.reduce((a,b)=>a+b,0)/ruls.length);
+  document.getElementById('kpi-healthy').textContent = ruls.filter(r=>r>=80).length;
+  document.getElementById('kpi-warn').textContent    = ruls.filter(r=>r>=30&&r<80).length;
+  document.getElementById('kpi-crit').textContent    = ruls.filter(r=>r<30).length;
+  document.getElementById('kpi-conf').textContent    = preds[selectedEng].confidence+'%';
+  document.getElementById('clock').textContent       = new Date().toLocaleTimeString();
+ 
+  // Alerts
+  const az=document.getElementById('alert-zone');
+  const crits=Object.entries(engines).filter(([,e])=>Math.max(0,e.maxRUL-e.cycle)<30);
+  if(crits.length){
+    az.innerHTML=crits.map(([id,e])=>`<div class="alert-banner alert-critical">⚠ ${id}: RUL = ${Math.max(0,e.maxRUL-e.cycle)} cycles — IMMEDIATE maintenance required!</div>`).join('');
+  } else {
+    const warns=Object.entries(engines).filter(([,e])=>{const r=Math.max(0,e.maxRUL-e.cycle);return r>=30&&r<60;});
+    az.innerHTML=warns.map(([id,e])=>`<div class="alert-banner alert-warning">⚡ ${id}: RUL = ${Math.max(0,e.maxRUL-e.cycle)} cycles — Schedule maintenance soon.</div>`).join('');
+  }
+ 
+  // Sidebar cards
+  document.getElementById('engine-list').innerHTML=Object.values(engines).map(eng=>{
+    const rul=Math.max(0,eng.maxRUL-eng.cycle);
+    const st=getStatus(rul);
+    const pct=Math.round(rul/eng.maxRUL*100);
+    const bc=st==='healthy'?'#059669':st==='warning'?'#d97706':'#dc2626';
+    const fault=eng.faultActive?'<span style="color:#dc2626;font-size:9px;font-family:var(--font-mono)"> ⚡FAULT</span>':'';
+    return `<div class="engine-card ${st} ${eng.id===selectedEng?'active':''}" onclick="selectEngine('${eng.id}')">
+      <div class="eng-header">
+        <span class="eng-id">${eng.id}${fault}</span>
+        <span class="status-pill pill-${st}">${st}</span>
+      </div>
+      <div class="rul-bar-bg"><div class="rul-bar" style="width:${pct}%;background:${bc}"></div></div>
+      <div class="eng-stats"><span>RUL: ${rul} cy</span><span>Cycle: ${eng.cycle}</span><span>${pct}%</span></div>
+      <button class="fault-btn ${eng.faultActive?'active':''}" onclick="event.stopPropagation();toggleFault('${eng.id}')">
+        ${eng.faultActive?' Clear Fault':'+ Inject Fault'}
+      </button>
+    </div>`;
+  }).join('');
+ 
+  // RUL chart
+  const sel=engines[selectedEng];
+  const sp=preds[selectedEng];
+  const lbls=sel.rulHistory.map((_,i)=>'Cy'+(sel.cycle-sel.rulHistory.length+i+1));
+  sel.predHistory.push(sp.lstm);
+  if(sel.predHistory.length>sel.rulHistory.length) sel.predHistory.shift();
+  rulChart.data.labels=lbls;
+  rulChart.data.datasets[0].data=sel.rulHistory;
+  rulChart.data.datasets[1].data=sel.predHistory;
+  rulChart.data.datasets[2].data=sel.predHistory.map(v=>Math.round(v*0.35+sp.ensemble*0.65));
+  rulChart.update('none');
+  document.getElementById('chart-eng-label').textContent=selectedEng;
+  document.getElementById('sensor-eng-label').textContent=selectedEng;
+  document.getElementById('sel-label').textContent=selectedEng;
+ 
+  // Model bars
+  const models=[
+    {name:'LSTM',       val:sp.lstm,           color:'#0284c7'},
+    {name:'CNN-LSTM',   val:sp.cnn,            color:'#7c3aed'},
+    {name:'Rand Forest',val:sp.random_forest,  color:'#059669'},
+    {name:'XGBoost',    val:sp.xgboost,        color:'#d97706'},
+    {name:'Grad Boost', val:sp.gradient_boost, color:'#dc2626'},
+    {name:'Ensemble',   val:sp.ensemble,       color:'#1e293b'},
+  ];
+  document.getElementById('model-bars').innerHTML=models.map(m=>`
+    <div class="model-row">
+      <div class="model-name">${m.name}</div>
+      <div class="model-bar-bg"><div class="model-bar-fill" style="width:${Math.round(m.val/sel.maxRUL*100)}%;background:${m.color};opacity:0.85"></div></div>
+      <div class="model-rul" style="color:${m.color}">${Math.round(m.val)}</div>
+    </div>`).join('');
+ 
+  // Donut
+  const h=ruls.filter(r=>r>=80).length,w=ruls.filter(r=>r>=30&&r<80).length,c=ruls.filter(r=>r<30).length;
+  healthChart.data.datasets[0].data=[h,w,c];
+  healthChart.update('none');
+ 
+  // Sensor table
+  const sMax={sensor2:660,sensor3:1610,sensor4:1420,sensor7:560,sensor11:50,sensor12:535,sensor14:8300,sensor20:42,sensor21:25};
+  document.getElementById('sensor-table').innerHTML=SENSORS.map(s=>{
+    const hist=sel.sensorHistory[s.key];
+    const val=hist.length?hist[hist.length-1]:s.base;
+    const pct=Math.min(100,Math.round(Math.abs(val)/(sMax[s.key]||val+1)*100));
+    const prev=hist.length>1?hist[hist.length-2]:val;
+    const trend=val>prev?'▲':val<prev?'▼':'—';
+    const tc=s.trend>0?(val>prev?'#dc2626':'#059669'):(val<prev?'#dc2626':'#059669');
+    const bc=pct>85?'#dc2626':pct>65?'#d97706':'#0284c7';
+    return `<div class="sensor-row">
+      <div class="sensor-name">${s.key}</div>
+      <div style="flex:1;padding:0 8px;font-size:9px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.name}</div>
+      <div class="sensor-track" style="width:80px;flex:none;"><div class="sensor-fill" style="width:${pct}%;background:${bc}"></div></div>
+      <div class="sensor-val">${val.toFixed(1)} <span style="font-size:9px;color:#94a3b8">${s.unit}</span></div>
+      <div class="sensor-trend" style="color:${tc}">${trend}</div>
+    </div>`;
+  }).join('');
+ 
+  // Sensor history
+  const hl=40;
+  sensorHistChart.data.labels=Array.from({length:hl},(_,i)=>'Cy'+(sel.cycle-hl+i+1));
+  [['sensor2',0],['sensor3',1],['sensor14',2],['sensor11',3]].forEach(([k,i])=>{
+    sensorHistChart.data.datasets[i].data=normalise(sel.sensorHistory[k].slice(-hl));
+  });
+  sensorHistChart.update('none');
+}
+ 
+// ═══════════════════════════════════════════════
+// CONTROLS
+// ═══════════════════════════════════════════════
+function tick(){ if(!paused){ Object.values(engines).forEach(e=>stepEngine(e,true)); renderAll(); } }
+function selectEngine(id){ selectedEng=id; engines[id].predHistory=[]; renderAll(); }
+function toggleFault(id){
+  engines[id].faultActive=!engines[id].faultActive;
+  engines[id].degRate=engines[id].faultActive
+    ? engines[id].degRate*2.2
+    : ENGINE_PROFILES.find(p=>p.id===id).degRate;
+  renderAll();
+}
+function togglePause(btn){
+  paused=!paused;
+  btn.textContent=paused?'▶ Resume':'⏸ Pause';
+  btn.classList.toggle('on',!paused);
+}
+function setSpeed(ms,btn){
+  speed=ms; clearInterval(timer); timer=setInterval(tick,speed);
+  document.querySelectorAll('.ctrl-btn').forEach(b=>{ if(['1s','0.5s','2s'].some(t=>b.textContent===t)) b.classList.remove('on'); });
+  btn.classList.add('on');
+}
+function resetAll(){
+  ENGINE_PROFILES.forEach(p=>{
+    const e=engines[p.id];
+    e.cycle=p.startCycle; e.degRate=p.degRate; e.faultActive=false;
+    e.rulHistory=[]; e.predHistory=[];
+    SENSORS.forEach(s=>e.sensorHistory[s.key]=[]);
+    for(let i=0;i<p.startCycle;i++) stepEngine(e,false);
+  });
+  renderAll();
+}
+ 
+renderAll();
+timer=setInterval(tick,speed);
+</script>
+</body>
+</html>

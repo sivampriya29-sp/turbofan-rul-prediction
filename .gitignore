@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+.ipynb_checkpoints/
+
+# Secrets (never upload these)
+.env
+
+# Large model and data files
+*.h5
+*.pkl
+*.keras
+data/raw/
+
+# System files
+.DS_Store
+Thumbs.db
